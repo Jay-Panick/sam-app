@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: VPC API with serverless AWS services
+
+Globals:
+  Function:
+    Timeout: 15
+    Runtime: python3.11
+    MemorySize: 128
+
+Resources:
+  VpcTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: vpc-resource-table
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+
+  CreateVPCFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/create_vpc_handler.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: vpc-resource-table
+        - Statement:
+            Effect: Allow
+            Action:
+              - ec2:*
+            Resource: "*"
+      Environment:
+        Variables:
+          TABLE_NAME: vpc-resource-table
+
+  GetVPCFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/get_vpc_handler.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: vpc-resource-table
+      Environment:
+        Variables:
+          TABLE_NAME: vpc-resource-table
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: vpc-api-users
+
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt UserPool.Arn
+      DefinitionBody:
+        openapi: 3.0.1
+        info:
+          title: VPC API
+          version: '1.0'
+        paths:
+          /create-vpc:
+            post:
+              x-amazon-apigateway-integration:
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CreateVPCFunction.Arn}/invocations
+                httpMethod: POST
+                type: aws_proxy
+              responses: {}
+              security:
+                - CognitoAuthorizer: []
+          /get-vpc/{id}:
+            get:
+              x-amazon-apigateway-integration:
+                uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetVPCFunction.Arn}/invocations
+                httpMethod: POST
+                type: aws_proxy
+              responses: {}
+              security:
+                - CognitoAuthorizer: []
+
+Outputs:
+  ApiUrl:
+    Description: "API Gateway endpoint URL"
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod/"
